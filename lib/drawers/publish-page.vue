@@ -57,7 +57,7 @@
     <!-- restore from published -->
     <ui-collapsible v-if="isPublished && hasChanges" class="publish-section publish-archive" title="Restore Published Version">
       <span class="archive-help">You may override all changes by restoring to the most recently published version of this page. <strong>Warning:</strong> this action cannot be undone, you will lose all changes applied to this post since the last publish.</span>
-      <ui-button class="action-button" buttonType="button" type="primary" color="red" @click.stop="restorePageClick()">Restore</ui-button>
+      <ui-button class="action-button" buttonType="button" type="primary" color="red" :disabled="isRestoring" @click.stop="restorePageClick()">Restore</ui-button>
     </ui-collapsible>
   </div>
 </template>
@@ -85,11 +85,8 @@
   import UiIconButton from 'keen/UiIconButton';
   import timepicker from '../utils/timepicker.vue';
   import logger from '../utils/log';
-  import * as api from '../core-data/api.js';
 
   const log = logger(__filename);
-
-  let restoreTimer = null;
 
   /**
    * determine if a url is navigable in our site's express router
@@ -126,6 +123,7 @@
       || state.validation.metadataWarnings && state.validation.metadataWarnings.length > 0,
       isPublished: state => state.page.state.published,
       isPublishing: state => state.ui.currentlyPublishing,
+      isRestoring: state => state.ui.currentlyRestoring,
       isScheduled: state => state.page.state.scheduled,
       isArchived: state => state.page.state.archived,
       isComponentSaving: state => state.ui.currentlySaving,
@@ -441,96 +439,16 @@
         });
       },
       restorePage() {
-        this.$store.dispatch('currentlyRestoring', true);
-        api.getObject(`${this.$store.state.page.uri}@published.json`).then((publishedPage) => {
-          this.restoreHeadComponents(publishedPage.head).then(() => {
-            this.saveComponents(publishedPage.main, 'main', true).then((components) => {
-              this.loopThroughComponents(components);
-            });
+        const store = this.$store;
+
+        return store.dispatch('restorePage').then(() => {
+          store.dispatch('showSnackbar', 'Page Restored to Published Version');
+        }, () => {
+          store.dispatch('showSnackbar', {
+            message: 'Could not restore the published version. Nothing was removed from the page.',
+            action: 'Reload',
+            onActionClick: () => window.location.reload()
           });
-        })
-          .catch(() => {
-            this.$store.dispatch('currentlyRestoring', false);
-          });
-      },
-      finishedRestoring() {
-        this.$store.dispatch('showSnackbar', {
-          message: 'Page Restored to Published Version'
-        });
-        this.$store.dispatch('currentlyRestoring', false);
-      },
-      restoreHeadComponents(publishedHeadComponents) {
-        return new Promise((resolve) => {
-          // delete current headComponents in one go, which takes care of removing any components that have been added since last publish & any reordering that may have been done
-          this.$store.dispatch('savePage', { head: [] }).then(() => {
-            this.saveComponents(publishedHeadComponents, 'head').then(() => {
-              resolve();
-            });
-          });
-        });
-      },
-      saveComponents(components, path, forceRender = false) {
-        // Save Components and Rerender in the page
-        return new Promise((resolve) => {
-          const arrComponents = [];
-
-          components.forEach((component) => {
-            const data = JSON.parse(JSON.stringify(component).replace(new RegExp('@published', 'g'), ''));
-
-            arrComponents.push(data);
-          });
-
-          let dataObj = {
-            newComponents: arrComponents,
-            path: path,
-            replace: true,
-            index: 0,
-            data: [],
-            forceRender
-          };
-
-          this.$store.dispatch('addCreatedComponentsToPageArea', dataObj).then(() => {
-            resolve(arrComponents);
-          });
-        });
-      },
-      saveComponent(component) {
-        // Update the changed components in the Vue Store
-        // without this, vue won't be in sync with the rendered content
-        // and will revert to the unrestored content when editing
-        let newData = component,
-          uri = component['_ref'];
-
-        delete newData['_ref'];
-
-        newData = { ...this.$store.state.components[uri], ...newData };
-
-        if (newData && this.$store.state.components[uri] && JSON.stringify(newData) !== JSON.stringify(this.$store.state.components[uri])) {
-          this.$store.dispatch('saveComponent', { uri, data: newData });
-        }
-
-        if (restoreTimer) {
-          clearTimeout(restoreTimer);
-        }
-        restoreTimer = setTimeout(() => {
-          this.finishedRestoring();
-        }, 2000);
-      },
-      loopThroughComponents(components) {
-        components.forEach((component) => {
-          if (_.isObject(component)) {
-            if (component['_ref']) {
-              this.saveComponent(component);
-            }
-
-            for (let key in component) {
-              if (_.isObject(component[key]) && component[key]['_ref']) {
-                this.saveComponent(component[key]);
-              } else if (_.isArray(component[key])) {
-                this.loopThroughComponents(component[key]);
-              }
-            }
-          }
         });
       }
     },
