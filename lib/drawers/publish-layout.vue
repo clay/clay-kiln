@@ -261,23 +261,22 @@
         const store = this.$store;
 
         store.commit(START_PROGRESS);
-        store.dispatch('unscheduleLayout')
-          .catch((e) => {
-            store.commit(FINISH_PROGRESS, 'error');
-            log.error(`Error unscheduling layout: ${e.message}`, { action: 'unscheduleLayout' });
-            store.dispatch('showSnackbar', {
-              message: 'Error unscheduling layout',
-              action: 'Retry',
-              onActionClick: () => this.unscheduleLayout()
-            });
-            throw e;
-          })
-          .then(() => {
-            store.commit(FINISH_PROGRESS);
-            // reset date and time values
-            this.clearScheduleForm();
-            store.dispatch('showSnackbar', 'Unscheduled Layout');
+
+        // note: each of these handles its own failure, so there's no unhandled rejection
+        return store.dispatch('unscheduleLayout').then(() => {
+          store.commit(FINISH_PROGRESS);
+          // reset date and time values
+          this.clearScheduleForm();
+          store.dispatch('showSnackbar', 'Unscheduled Layout');
+        }, (e) => {
+          store.commit(FINISH_PROGRESS, 'error');
+          log.error(`Error unscheduling layout: ${e.message}`, { action: 'unscheduleLayout' });
+          store.dispatch('showSnackbar', {
+            message: 'Error unscheduling layout',
+            action: 'Retry',
+            onActionClick: () => this.unscheduleLayout()
           });
+        });
       },
       scheduleLayout() {
         const date = dateFormat(this.dateValue, 'YYYY-MM-DD'),
@@ -286,40 +285,40 @@
           timestamp = getTime(datetime),
           store = this.$store;
 
-        this.$store.commit(START_PROGRESS);
-        this.$store.dispatch('scheduleLayout', { timestamp })
-          .catch((e) => {
-            log.error(`Error scheduling page: ${e.message}`, { action: 'scheduleLayout' });
-            this.$store.dispatch('showSnackbar', {
-              message: 'Error scheduling layout',
-              action: 'Retry',
-              onActionClick: () => this.scheduleLayout()
-            });
-            throw e;
-          })
-          .then(() => {
-            store.commit(FINISH_PROGRESS);
-            // reset date and time values
-            this.clearScheduleForm();
-            store.dispatch('showSnackbar', {
-              message: `Scheduled to publish ${calendar(datetime)}`,
-              action: 'Undo',
-              onActionClick: () => this.unscheduleLayout()
-            });
+        store.commit(START_PROGRESS);
+
+        return store.dispatch('scheduleLayout', { timestamp }).then(() => {
+          store.commit(FINISH_PROGRESS);
+          // reset date and time values
+          this.clearScheduleForm();
+          store.dispatch('showSnackbar', {
+            message: `Scheduled to publish ${calendar(datetime)}`,
+            action: 'Undo',
+            onActionClick: () => this.unscheduleLayout()
           });
+        }, (e) => {
+          store.commit(FINISH_PROGRESS, 'error');
+          log.error(`Error scheduling layout: ${e.message}`, { action: 'scheduleLayout' });
+          store.dispatch('showSnackbar', {
+            message: 'Error scheduling layout',
+            action: 'Retry',
+            onActionClick: () => this.scheduleLayout()
+          });
+        });
       },
       publishLayout() {
-        this.$store.dispatch('publishLayout')
-          .catch((e) => {
-            log.error(`Error publishing layout: ${e.message}`, { action: 'publishLayout' });
-            this.$store.dispatch('showSnackbar', {
-              message: 'Error publishing layout',
-              action: 'Retry',
-              onActionClick: () => this.publishLayout()
-            });
-            throw e;
-          })
-          .then(() => this.$store.dispatch('showSnackbar', 'Published Layout'));
+        const store = this.$store;
+
+        return store.dispatch('publishLayout').then(() => {
+          store.dispatch('showSnackbar', 'Published Layout');
+        }, (e) => {
+          log.error(`Error publishing layout: ${e.message}`, { action: 'publishLayout' });
+          store.dispatch('showSnackbar', {
+            message: 'Error publishing layout',
+            action: 'Retry',
+            onActionClick: () => this.publishLayout()
+          });
+        });
       },
       formatDate(date) {
         return dateFormat(date, 'M/D/YY');
