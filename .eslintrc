@@ -22,6 +22,7 @@
     "browser": true,
     "commonjs": true,
     "mocha": true,
+    "jest": true,
     "es6": true
   },
   // add global vars for chai, etc
@@ -30,11 +31,15 @@
     "chai": false,
     "sinon": false,
     "jest": false,
-    "mockLogger": false
+    "mockLogger": false,
+    "mount": false,
+    "shallowMount": false,
+    "globalThis": false
   },
   "rules": {
     // possible errors
     "no-extra-parens": 1,
+    "no-undef": 2,
     "valid-jsdoc": [
       1,
       {

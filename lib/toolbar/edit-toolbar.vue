@@ -394,8 +394,8 @@
         return this.$store.dispatch('toggleDrawer', name);
       },
       optionAction(option) {
+        // note: picking a menu item already moved focus off any open field
         if (option.action) {
-          this.$refs[action].focus();
           option.action(option.id);
         }
       },
