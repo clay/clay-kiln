@@ -39,4 +39,15 @@ describe('select input', () => {
 
     expect(wrapper.vm.valueKey).toEqual('value');
   });
+
+  test('Should log an error when its list fails to load', () => {
+    const failedList = Promise.reject(new Error('nope'));
+
+    mockLogger.mockClear();
+    Select.mounted.call({ args: { list: 'authors' }, fetchListItems: () => failedList });
+
+    return failedList.catch(() => Promise.resolve()).then(() => {
+      expect(mockLogger).toHaveBeenCalledWith('error', 'Error getting list for authors', undefined);
+    });
+  });
 });

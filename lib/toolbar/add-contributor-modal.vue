@@ -119,8 +119,8 @@
           })
           .catch((e) => {
             log.error(`Error adding ${name} to page: ${e.message}`, { action: 'addPersonToPage' });
-            store.dispatch('finishProgress');
-            store.dispatch('showSnackbar', `Error adding ${name} to page`);
+            this.$store.dispatch('finishProgress', 'error');
+            this.$store.dispatch('showSnackbar', `Error adding ${name} to page`);
           });
       }
     },

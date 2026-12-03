@@ -107,6 +107,9 @@
   import UiSelect from 'keen/UiSelect';
   import attachedButton from './attached-button.vue';
   import { DynamicEvents } from './mixins';
+  import logger from '../lib/utils/log';
+
+  const log = logger(__filename);
 
   export default {
     mixins: [DynamicEvents],

@@ -57,7 +57,7 @@
     <!-- restore from published -->
     <ui-collapsible v-if="isPublished && hasChanges" class="publish-section publish-archive" title="Restore Published Version">
       <span class="archive-help">You may override all changes by restoring to the most recently published version of this page. <strong>Warning:</strong> this action cannot be undone, you will lose all changes applied to this post since the last publish.</span>
-      <ui-button class="action-button" buttonType="button" type="primary" color="red" @click.stop="restorePageClick()">Restore</ui-button>
+      <ui-button class="action-button" buttonType="button" type="primary" color="red" :disabled="isRestoring" @click.stop="restorePageClick()">Restore</ui-button>
     </ui-collapsible>
   </div>
 </template>
@@ -85,11 +85,8 @@
   import UiIconButton from 'keen/UiIconButton';
   import timepicker from '../utils/timepicker.vue';
   import logger from '../utils/log';
-  import * as api from '../core-data/api.js';
 
   const log = logger(__filename);
-
-  let restoreTimer = null;
 
   /**
    * determine if a url is navigable in our site's express router
@@ -126,6 +123,7 @@
       || state.validation.metadataWarnings && state.validation.metadataWarnings.length > 0,
       isPublished: state => state.page.state.published,
       isPublishing: state => state.ui.currentlyPublishing,
+      isRestoring: state => state.ui.currentlyRestoring,
       isScheduled: state => state.page.state.scheduled,
       isArchived: state => state.page.state.archived,
       isComponentSaving: state => state.ui.currentlySaving,
@@ -233,50 +231,47 @@
         const store = this.$store;
 
         store.commit(START_PROGRESS);
-        store.dispatch('unschedulePage')
-          .catch((e) => {
-            store.commit(FINISH_PROGRESS, 'error');
-            log.error(`Error unscheduling page: ${e.message}`, { action: 'unschedulePage' });
-            store.dispatch('showSnackbar', {
-              message: 'Error unscheduling page',
-              action: 'Retry',
-              onActionClick: () => this.unschedulePage()
-            });
-            throw e;
-          })
-          .then(() => {
-            store.commit(FINISH_PROGRESS);
-            // reset date and time values
-            this.clearScheduleForm();
-            store.dispatch('showSnackbar', 'Unscheduled Page');
+
+        // note: each of these handles its own failure, so there's no unhandled rejection
+        return store.dispatch('unschedulePage').then(() => {
+          store.commit(FINISH_PROGRESS);
+          // reset date and time values
+          this.clearScheduleForm();
+          store.dispatch('showSnackbar', 'Unscheduled Page');
+        }, (e) => {
+          store.commit(FINISH_PROGRESS, 'error');
+          log.error(`Error unscheduling page: ${e.message}`, { action: 'unschedulePage' });
+          store.dispatch('showSnackbar', {
+            message: 'Error unscheduling page',
+            action: 'Retry',
+            onActionClick: () => this.unschedulePage()
           });
+        });
       },
       unpublishPage() {
         const store = this.$store,
           uri = this.uri;
 
         store.commit(START_PROGRESS);
-        this.$store.dispatch('unpublishPage', uri)
-          .catch((e) => {
-            store.commit(FINISH_PROGRESS, 'error');
-            log.error(`Error unpublishing page: ${e.message}`, { action: 'unpublishPage' });
-            store.dispatch('showSnackbar', {
-              message: 'Error unpublishing page',
-              action: 'Retry',
-              onActionClick: () => this.unpublishPage()
-            });
-            throw e;
-          })
-          .then(() => {
-            if (_.includes(window.location.href, uriToUrl(uri))) {
-              // if we're already looking at /_pages/whatever, display the status message
-              store.commit(FINISH_PROGRESS);
-              store.dispatch('showSnackbar', 'Unpublished Page');
-            } else {
-              // if we're looking at the published page, navigate to the latest version
-              window.location.href = `${uriToUrl(uri)}${htmlExt}${editExt}`;
-            }
+
+        return store.dispatch('unpublishPage', uri).then(() => {
+          if (_.includes(window.location.href, uriToUrl(uri))) {
+            // if we're already looking at /_pages/whatever, display the status message
+            store.commit(FINISH_PROGRESS);
+            store.dispatch('showSnackbar', 'Unpublished Page');
+          } else {
+            // if we're looking at the published page, navigate to the latest version
+            window.location.href = `${uriToUrl(uri)}${htmlExt}${editExt}`;
+          }
+        }, (e) => {
+          store.commit(FINISH_PROGRESS, 'error');
+          log.error(`Error unpublishing page: ${e.message}`, { action: 'unpublishPage' });
+          store.dispatch('showSnackbar', {
+            message: 'Error unpublishing page',
+            action: 'Retry',
+            onActionClick: () => this.unpublishPage()
           });
+        });
       },
       schedulePage() {
         // firefox uses a nonstandard AM/PM format, rather than the accepted W3C standard that other browsers use
@@ -287,46 +282,46 @@
           timestamp = getTime(datetime),
           store = this.$store;
 
-        this.$store.commit(START_PROGRESS);
-        this.$store.dispatch('schedulePage', { uri: this.uri, timestamp })
-          .catch((e) => {
-            log.error(`Error scheduling page: ${e.message}`, { action: 'schedulePage' });
-            this.$store.dispatch('showSnackbar', {
-              message: 'Error scheduling page',
-              action: 'Retry',
-              onActionClick: () => this.schedulePage()
-            });
-            throw e;
-          })
-          .then(() => {
-            store.commit(FINISH_PROGRESS);
-            // reset date and time values
-            this.clearScheduleForm();
-            store.dispatch('showSnackbar', {
-              message: `Scheduled to publish ${calendar(datetime)}`,
-              action: 'Undo',
-              onActionClick: () => this.unschedulePage()
-            });
+        store.commit(START_PROGRESS);
+
+        return store.dispatch('schedulePage', { uri: this.uri, timestamp }).then(() => {
+          store.commit(FINISH_PROGRESS);
+          // reset date and time values
+          this.clearScheduleForm();
+          store.dispatch('showSnackbar', {
+            message: `Scheduled to publish ${calendar(datetime)}`,
+            action: 'Undo',
+            onActionClick: () => this.unschedulePage()
           });
+        }, (e) => {
+          store.commit(FINISH_PROGRESS, 'error');
+          log.error(`Error scheduling page: ${e.message}`, { action: 'schedulePage' });
+          store.dispatch('showSnackbar', {
+            message: 'Error scheduling page',
+            action: 'Retry',
+            onActionClick: () => this.schedulePage()
+          });
+        });
       },
       publishPage() {
-        this.$store.dispatch('isPublishing', true).then(() => {
-          this.$store.dispatch('publishPage', this.uri)
-            .catch((e) => {
-              log.error(`Error publishing page: ${e.message}`, { action: 'publishPage' });
-              this.$store.dispatch('showSnackbar', {
-                message: 'Error publishing page',
-                action: 'Retry',
-                onActionClick: () => this.publishPage()
-              });
-              throw e;
-            })
-            .then(() => this.$store.dispatch('showSnackbar', {
+        const store = this.$store;
+
+        return store.dispatch('isPublishing', true)
+          .then(() => store.dispatch('publishPage', this.uri))
+          .then(() => {
+            store.dispatch('showSnackbar', {
               message: 'Published Page',
               action: 'View',
               onActionClick: () => window.open(this.url)
-            }));
-        });
+            });
+          }, (e) => {
+            log.error(`Error publishing page: ${e.message}`, { action: 'publishPage' });
+            store.dispatch('showSnackbar', {
+              message: 'Error publishing page',
+              action: 'Retry',
+              onActionClick: () => this.publishPage()
+            });
+          });
       },
       formatDate(date) {
         return dateFormat(date, 'M/D/YY');
@@ -338,11 +333,12 @@
       },
       saveLocation(undoUrl) {
         const prefix = _.get(this.$store, 'state.site.prefix'),
-          val = _.isString(undoUrl) ? undoUrl : this.location,
+          isUndo = _.isString(undoUrl), // the form passes its submit Event; undoing a removal passes the old url
+          val = isUndo ? undoUrl : this.location,
           store = this.$store,
           oldUrl = _.get(store, 'state.page.data.url');
 
-        let url;
+        let url; // an empty value leaves it undefined, which removes the custom url
 
         // make sure we're not adding the site prefix twice!
         // handle both /paths and http://full-urls
@@ -358,21 +354,23 @@
         } else if (val.match(/^\S/i)) {
           // add the slash ourselves
           url = uriToUrl(prefix + '/' + val);
-        } else if (val === '') {
-          // unset custom url
-          url === '';
         }
 
-        store.dispatch('savePage', { url }).then(() => {
-          if (url && !_.isString(undoUrl)) { // by default this method will be passed the Event that triggered it. check to see if it's passed an explicit undoUrl instead
+        return store.dispatch('savePage', { url }).then((saved) => {
+          if (!saved) {
+            return; // savePage has already shown the error
+          }
+
+          if (isUndo) {
+            this.location = url.replace(uriToUrl(prefix), '');
+            store.dispatch('showSnackbar', 'Restored custom page url');
+          } else if (url) {
             store.dispatch('showSnackbar', 'Saved custom page url');
-          } else {
+          } else if (oldUrl) {
             store.dispatch('showSnackbar', {
               message: 'Removed custom page url',
               action: 'Undo',
-              onActionClick: () => {
-                this.saveLocation(oldUrl);
-              }
+              onActionClick: () => this.saveLocation(oldUrl)
             });
           }
         });
@@ -402,30 +400,34 @@
 
         return store.dispatch('updatePageList', { title: val }).then(() => {
           store.dispatch('showSnackbar', 'Updated page title');
+        }, (e) => {
+          log.error(`Error updating page title: ${e.message}`, { action: 'saveTitle' });
+          store.dispatch('showSnackbar', 'Error updating page title');
         });
       },
       updateTime(val) {
         this.timeValue = val;
       },
       archivePage(archived) {
-        this.$store.dispatch('startProgress');
-  
-        return this.$store.dispatch('updatePageList', { archived, shouldPatchArchive: true })
-          .then(() => {
-            this.$store.dispatch('finishProgress');
-            this.$store.dispatch('showSnackbar', {
-              message: `${archived ? 'Archived' : 'Unarchived'} page`,
-              action: 'Undo',
-              onActionClick: () => this.archivePage(!archived)
-            });
-  
-            return this.$store.dispatch('closeModal');
-          })
-          .catch((e) => {
-            log.error(`Error ${archived ? 'archiving' : 'unarchiving'} page: ${e.message}`, { action: 'archivePage', archived });
-            store.dispatch('finishProgress');
-            store.dispatch('showSnackbar', 'Error archiving page');
+        const store = this.$store,
+          action = archived ? 'archiving' : 'unarchiving';
+
+        store.dispatch('startProgress');
+
+        return store.dispatch('updatePageList', { archived, shouldPatchArchive: true }).then(() => {
+          store.dispatch('finishProgress');
+          store.dispatch('showSnackbar', {
+            message: `${archived ? 'Archived' : 'Unarchived'} page`,
+            action: 'Undo',
+            onActionClick: () => this.archivePage(!archived)
           });
+
+          return store.dispatch('closeModal');
+        }, (e) => {
+          log.error(`Error ${action} page: ${e.message}`, { action: 'archivePage', archived });
+          store.dispatch('finishProgress', 'error');
+          store.dispatch('showSnackbar', `Error ${action} page`);
+        });
       },
       restorePageClick() {
         this.$store.dispatch('openModal', {
@@ -441,96 +443,16 @@
         });
       },
       restorePage() {
-        this.$store.dispatch('currentlyRestoring', true);
-        api.getObject(`${this.$store.state.page.uri}@published.json`).then((publishedPage) => {
-          this.restoreHeadComponents(publishedPage.head).then(() => {
-            this.saveComponents(publishedPage.main, 'main', true).then((components) => {
-              this.loopThroughComponents(components);
-            });
+        const store = this.$store;
+
+        return store.dispatch('restorePage').then(() => {
+          store.dispatch('showSnackbar', 'Page Restored to Published Version');
+        }, () => {
+          store.dispatch('showSnackbar', {
+            message: 'Could not restore the published version. Nothing was removed from the page.',
+            action: 'Reload',
+            onActionClick: () => window.location.reload()
           });
-        })
-          .catch(() => {
-            this.$store.dispatch('currentlyRestoring', false);
-          });
-      },
-      finishedRestoring() {
-        this.$store.dispatch('showSnackbar', {
-          message: 'Page Restored to Published Version'
-        });
-        this.$store.dispatch('currentlyRestoring', false);
-      },
-      restoreHeadComponents(publishedHeadComponents) {
-        return new Promise((resolve) => {
-          // delete current headComponents in one go, which takes care of removing any components that have been added since last publish & any reordering that may have been done
-          this.$store.dispatch('savePage', { head: [] }).then(() => {
-            this.saveComponents(publishedHeadComponents, 'head').then(() => {
-              resolve();
-            });
-          });
-        });
-      },
-      saveComponents(components, path, forceRender = false) {
-        // Save Components and Rerender in the page
-        return new Promise((resolve) => {
-          const arrComponents = [];
-
-          components.forEach((component) => {
-            const data = JSON.parse(JSON.stringify(component).replace(new RegExp('@published', 'g'), ''));
-
-            arrComponents.push(data);
-          });
-
-          let dataObj = {
-            newComponents: arrComponents,
-            path: path,
-            replace: true,
-            index: 0,
-            data: [],
-            forceRender
-          };
-
-          this.$store.dispatch('addCreatedComponentsToPageArea', dataObj).then(() => {
-            resolve(arrComponents);
-          });
-        });
-      },
-      saveComponent(component) {
-        // Update the changed components in the Vue Store
-        // without this, vue won't be in sync with the rendered content
-        // and will revert to the unrestored content when editing
-        let newData = component,
-          uri = component['_ref'];
-
-        delete newData['_ref'];
-
-        newData = { ...this.$store.state.components[uri], ...newData };
-
-        if (newData && this.$store.state.components[uri] && JSON.stringify(newData) !== JSON.stringify(this.$store.state.components[uri])) {
-          this.$store.dispatch('saveComponent', { uri, data: newData });
-        }
-
-        if (restoreTimer) {
-          clearTimeout(restoreTimer);
-        }
-        restoreTimer = setTimeout(() => {
-          this.finishedRestoring();
-        }, 2000);
-      },
-      loopThroughComponents(components) {
-        components.forEach((component) => {
-          if (_.isObject(component)) {
-            if (component['_ref']) {
-              this.saveComponent(component);
-            }
-
-            for (let key in component) {
-              if (_.isObject(component[key]) && component[key]['_ref']) {
-                this.saveComponent(component[key]);
-              } else if (_.isArray(component[key])) {
-                this.loopThroughComponents(component[key]);
-              }
-            }
-          }
         });
       }
     },
